@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Log Intelligence Architecture</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a1a;
+    font-family: 'Segoe UI', sans-serif;
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+
+  h1 {
+    text-align: center;
+    padding: 24px 0 8px;
+    font-size: 1.8rem;
+    background: linear-gradient(90deg, #00f5ff, #a855f7, #f97316);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: 2px;
+  }
+  .subtitle {
+    text-align: center;
+    color: #555;
+    font-size: 0.8rem;
+    margin-bottom: 20px;
+    letter-spacing: 1px;
+  }
+
+  svg {
+    display: block;
+    margin: 0 auto;
+  }
+
+  /* Layers */
+  .layer-jvm      { fill: rgba(59,130,246,0.08); stroke: #3b82f6; stroke-width: 1.5; stroke-dasharray: 6 3; rx: 16; }
+  .layer-kafka    { fill: rgba(251,146,60,0.08);  stroke: #fb923c; stroke-width: 1.5; stroke-dasharray: 6 3; }
+  .layer-python   { fill: rgba(168,85,247,0.08);  stroke: #a855f7; stroke-width: 1.5; stroke-dasharray: 6 3; }
+  .layer-infra    { fill: rgba(34,197,94,0.08);   stroke: #22c55e; stroke-width: 1.5; stroke-dasharray: 6 3; }
+  .layer-frontend { fill: rgba(236,72,153,0.08);  stroke: #ec4899; stroke-width: 1.5; stroke-dasharray: 6 3; }
+
+  /* Box styles */
+  .box {
+    rx: 10; ry: 10;
+    filter: drop-shadow(0 0 8px var(--glow));
+  }
+
+  /* Labels */
+  .layer-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+
+  .box-title {
+    font-size: 12px;
+    font-weight: 700;
+    fill: white;
+  }
+  .box-sub {
+    font-size: 9.5px;
+    fill: rgba(255,255,255,0.6);
+  }
+  .box-port {
+    font-size: 9px;
+    fill: rgba(255,255,255,0.4);
+  }
+
+  /* Flow labels */
+  .flow-label {
+    font-size: 9px;
+    fill: rgba(255,255,255,0.75);
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+
+  /* Arrows */
+  .arrow {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  /* Tool pills */
+  .tool-pill {
+    rx: 6; ry: 6;
+  }
+  .tool-text {
+    font-size: 8px;
+    fill: white;
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+
+<h1>⚡ Log Intelligence Architecture</h1>
+<p class="subtitle">E-Commerce Microservices · Real-time AI Log Analysis</p>
+
+<svg id="arch" width="1100" height="920" viewBox="0 0 1100 920">
+  <defs>
+    <!-- Gradients for boxes -->
+    <linearGradient id="gJVM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e40af"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="gKafka" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c2410c"/>
+      <stop offset="100%" stop-color="#fb923c"/>
+    </linearGradient>
+    <linearGradient id="gPython" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7e22ce"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="gRedis" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#dc2626"/>
+      <stop offset="100%" stop-color="#f87171"/>
+    </linearGradient>
+    <linearGradient id="gPG" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#065f46"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="gLoki" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#164e63"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="gAgent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#92400e"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="gFront" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9d174d"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+    <linearGradient id="gScheduler" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e3a5f"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="gWS" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4a044e"/>
+      <stop offset="100%" stop-color="#d946ef"/>
+    </linearGradient>
+
+    <!-- Arrow markers -->
+    <marker id="arrowBlue" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrowOrange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#fb923c"/>
+    </marker>
+    <marker id="arrowPurple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#c084fc"/>
+    </marker>
+    <marker id="arrowRed" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#f87171"/>
+    </marker>
+    <marker id="arrowGreen" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrowCyan" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#22d3ee"/>
+    </marker>
+    <marker id="arrowPink" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#ec4899"/>
+    </marker>
+    <marker id="arrowYellow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#fbbf24"/>
+    </marker>
+
+    <!-- Glow filters -->
+    <filter id="glowBlue"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glowOrange"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glowPurple"><feGaussianBlur stdDeviation="4" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glowPink"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+
+    <!-- Animated dots for paths -->
+    <circle id="dot" r="4"/>
+  </defs>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!--  LAYER: JVM                                     -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <rect x="30" y="50" width="680" height="140" rx="16"
+        fill="rgba(59,130,246,0.07)" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="6 3"/>
+  <text x="48" y="72" class="layer-label" fill="#60a5fa">☕  JVM Layer — Spring Boot / Java 17</text>
+
+  <!-- api-gateway -->
+  <rect x="50"  y="85" width="120" height="88" rx="10" fill="url(#gJVM)" filter="url(#glowBlue)"/>
+  <text x="110" y="106" text-anchor="middle" class="box-title">API Gateway</text>
+  <text x="110" y="120" text-anchor="middle" class="box-sub">Spring Cloud</text>
+  <text x="110" y="133" text-anchor="middle" class="box-port">:8080</text>
+  <text x="110" y="148" text-anchor="middle" class="box-port">auth-service</text>
+  <text x="110" y="161" text-anchor="middle" class="box-port">:8084</text>
+
+  <!-- order-service -->
+  <rect x="200" y="85" width="118" height="88" rx="10" fill="url(#gJVM)" filter="url(#glowBlue)"/>
+  <text x="259" y="106" text-anchor="middle" class="box-title">Order Service</text>
+  <text x="259" y="120" text-anchor="middle" class="box-sub">Outbox Pattern</text>
+  <text x="259" y="133" text-anchor="middle" class="box-port">@Version locking</text>
+  <text x="259" y="148" text-anchor="middle" class="box-port">:8081</text>
+  <text x="259" y="163" text-anchor="middle" class="box-port" fill="#fbbf24">logback → Kafka</text>
+
+  <!-- inventory-service -->
+  <rect x="348" y="85" width="118" height="88" rx="10" fill="url(#gJVM)" filter="url(#glowBlue)"/>
+  <text x="407" y="106" text-anchor="middle" class="box-title">Inventory Svc</text>
+  <text x="407" y="120" text-anchor="middle" class="box-sub">Outbox Pattern</text>
+  <text x="407" y="133" text-anchor="middle" class="box-port">Idempotency</text>
+  <text x="407" y="148" text-anchor="middle" class="box-port">:8082</text>
+  <text x="407" y="163" text-anchor="middle" class="box-port" fill="#fbbf24">logback → Kafka</text>
+
+  <!-- payment-service -->
+  <rect x="496" y="85" width="118" height="88" rx="10" fill="url(#gJVM)" filter="url(#glowBlue)"/>
+  <text x="555" y="106" text-anchor="middle" class="box-title">Payment Svc</text>
+  <text x="555" y="120" text-anchor="middle" class="box-sub">Outbox Pattern</text>
+  <text x="555" y="133" text-anchor="middle" class="box-port">Idempotency</text>
+  <text x="555" y="148" text-anchor="middle" class="box-port">:8083</text>
+  <text x="555" y="163" text-anchor="middle" class="box-port" fill="#fbbf24">logback → Kafka</text>
+
+  <!-- PostgreSQL JVM -->
+  <rect x="644" y="95" width="52" height="68" rx="8" fill="url(#gPG)"/>
+  <text x="670" y="115" text-anchor="middle" class="box-title" font-size="10">PG DBs</text>
+  <text x="670" y="128" text-anchor="middle" class="box-sub" font-size="8">×3 separate</text>
+  <text x="670" y="141" text-anchor="middle" class="box-sub" font-size="8">order_db</text>
+  <text x="670" y="153" text-anchor="middle" class="box-sub" font-size="8">inv_db</text>
+  <text x="670" y="165" text-anchor="middle" class="box-sub" font-size="8">pay_db</text>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!--  LAYER: KAFKA                                   -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <rect x="30" y="218" width="680" height="90" rx="16"
+        fill="rgba(251,146,60,0.08)" stroke="#fb923c" stroke-width="1.5" stroke-dasharray="6 3"/>
+  <text x="48" y="238" class="layer-label" fill="#fb923c">⚡  Kafka  (KRaft Mode)</text>
+
+  <!-- topic: service-logs -->
+  <rect x="55"  y="248" width="170" height="48" rx="8" fill="url(#gKafka)" filter="url(#glowOrange)"/>
+  <text x="140" y="266" text-anchor="middle" class="box-title">Topic: service-logs</text>
+  <text x="140" y="281" text-anchor="middle" class="box-sub">JSON · lz4 compressed · async</text>
+  <text x="140" y="292" text-anchor="middle" class="box-port">KafkaAppender (logback)</text>
+
+  <!-- topic: ecommerce.* -->
+  <rect x="260" y="248" width="190" height="48" rx="8" fill="url(#gKafka)" filter="url(#glowOrange)"/>
+  <text x="355" y="266" text-anchor="middle" class="box-title">Topics: ecommerce.*</text>
+  <text x="355" y="279" text-anchor="middle" class="box-sub">order-created · confirmed · cancelled</text>
+  <text x="355" y="292" text-anchor="middle" class="box-sub">inventory-reserved · payment-completed</text>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!--  LAYER: PYTHON                                  -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <rect x="30" y="338" width="680" height="340" rx="16"
+        fill="rgba(168,85,247,0.07)" stroke="#a855f7" stroke-width="1.5" stroke-dasharray="6 3"/>
+  <text x="48" y="358" class="layer-label" fill="#c084fc">🐍  Python Layer — FastAPI / AsyncIO</text>
+
+  <!-- Kafka Consumer -->
+  <rect x="50" y="370" width="170" height="75" rx="10" fill="url(#gPython)" filter="url(#glowPurple)"/>
+  <text x="135" y="390" text-anchor="middle" class="box-title">LogKafkaConsumer</text>
+  <text x="135" y="404" text-anchor="middle" class="box-sub">aiokafka · batch=50 · 30s flush</text>
+  <text x="135" y="416" text-anchor="middle" class="box-sub">ERROR/CRITICAL → triage</text>
+  <text x="135" y="428" text-anchor="middle" class="box-sub">Manual offset commit</text>
+  <text x="135" y="440" text-anchor="middle" class="box-port" fill="#fbbf24">bulk insert → PostgreSQL</text>
+
+  <!-- LogTriageAgent -->
+  <rect x="250" y="370" width="160" height="75" rx="10" fill="url(#gAgent)" filter="url(#glowOrange)"/>
+  <text x="330" y="390" text-anchor="middle" class="box-title">🤖 LogTriageAgent</text>
+  <text x="330" y="404" text-anchor="middle" class="box-sub">GPT-4o-mini · max_turns=1</text>
+  <text x="330" y="416" text-anchor="middle" class="box-sub">1 tool: find_correlated</text>
+  <text x="330" y="428" text-anchor="middle" class="box-sub">Returns: ai_label</text>
+  <text x="330" y="440" text-anchor="middle" class="box-sub">severity · brief_reason</text>
+
+  <!-- LogAnalystAgent -->
+  <rect x="440" y="370" width="170" height="75" rx="10" fill="url(#gAgent)" filter="url(#glowOrange)"/>
+  <text x="525" y="390" text-anchor="middle" class="box-title">🤖 LogAnalystAgent</text>
+  <text x="525" y="404" text-anchor="middle" class="box-sub">GPT-4o-mini · max_turns=30</text>
+  <text x="525" y="416" text-anchor="middle" class="box-sub">12 tools: fetch, query,</text>
+  <text x="525" y="428" text-anchor="middle" class="box-sub">error rates, health scores</text>
+  <text x="525" y="440" text-anchor="middle" class="box-sub">saga correlation by traceId</text>
+
+  <!-- APScheduler -->
+  <rect x="50" y="468" width="170" height="75" rx="10" fill="url(#gScheduler)"/>
+  <text x="135" y="488" text-anchor="middle" class="box-title">⏰ APScheduler</text>
+  <text x="135" y="502" text-anchor="middle" class="box-sub">every  5 min → quick analysis</text>
+  <text x="135" y="514" text-anchor="middle" class="box-sub">every 15 min → medium window</text>
+  <text x="135" y="526" text-anchor="middle" class="box-sub">every 60 min → hourly digest</text>
+  <text x="135" y="538" text-anchor="middle" class="box-sub">every 10 min → health refresh</text>
+
+  <!-- FastAPI REST + WS -->
+  <rect x="250" y="468" width="360" height="75" rx="10" fill="url(#gWS)" filter="url(#glowPurple)"/>
+  <text x="430" y="488" text-anchor="middle" class="box-title">FastAPI  REST + WebSocket</text>
+  <text x="430" y="503" text-anchor="middle" class="box-sub">/api/v1/insights    /api/v1/health-scores</text>
+  <text x="430" y="516" text-anchor="middle" class="box-sub">/api/v1/log-events  /api/v1/analytics</text>
+  <text x="430" y="529" text-anchor="middle" class="box-sub">/ws/live  ← WebSocket (subscribes Redis)</text>
+  <text x="430" y="542" text-anchor="middle" class="box-port">Prometheus /metrics · Traefik ingress</text>
+
+  <!-- Tools row -->
+  <text x="55" y="563" class="box-sub" fill="#a855f7" font-weight="700">Agent Tools:</text>
+  <!-- tool pills -->
+  <rect x="55"  y="567" width="88" height="16" rx="5" fill="#4c1d95"/>
+  <text x="99"  y="579" text-anchor="middle" class="tool-text">fetch_recent_logs</text>
+  <rect x="148" y="567" width="72" height="16" rx="5" fill="#4c1d95"/>
+  <text x="184" y="579" text-anchor="middle" class="tool-text">query_loki</text>
+  <rect x="225" y="567" width="72" height="16" rx="5" fill="#4c1d95"/>
+  <text x="261" y="579" text-anchor="middle" class="tool-text">calc_error_rate</text>
+  <rect x="302" y="567" width="70" height="16" rx="5" fill="#4c1d95"/>
+  <text x="337" y="579" text-anchor="middle" class="tool-text">detect_spike</text>
+  <rect x="377" y="567" width="70" height="16" rx="5" fill="#4c1d95"/>
+  <text x="412" y="579" text-anchor="middle" class="tool-text">health_score</text>
+  <rect x="452" y="567" width="72" height="16" rx="5" fill="#4c1d95"/>
+  <text x="488" y="579" text-anchor="middle" class="tool-text">save_insight</text>
+  <rect x="529" y="567" width="80" height="16" rx="5" fill="#4c1d95"/>
+  <text x="569" y="579" text-anchor="middle" class="tool-text">find_correlated</text>
+  <rect x="614" y="567" width="80" height="16" rx="5" fill="#4c1d95"/>
+  <text x="654" y="579" text-anchor="middle" class="tool-text">fetch_by_trace</text>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!--  INFRA: Redis + PG + Loki                       -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <rect x="30" y="710" width="680" height="100" rx="16"
+        fill="rgba(34,197,94,0.06)" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="6 3"/>
+  <text x="48" y="730" class="layer-label" fill="#4ade80">🗄  Infrastructure — Data Stores</text>
+
+  <!-- Redis -->
+  <rect x="55"  y="740" width="140" height="58" rx="10" fill="url(#gRedis)" filter="url(#glowPurple)"/>
+  <text x="125" y="760" text-anchor="middle" class="box-title">Redis</text>
+  <text x="125" y="774" text-anchor="middle" class="box-sub">pub/sub channel</text>
+  <text x="125" y="786" text-anchor="middle" class="box-sub">"log-insights-live"</text>
+  <text x="125" y="797" text-anchor="middle" class="box-port">real-time alert bus</text>
+
+  <!-- PostgreSQL logagent -->
+  <rect x="220" y="740" width="160" height="58" rx="10" fill="url(#gPG)"/>
+  <text x="300" y="760" text-anchor="middle" class="box-title">PostgreSQL (logagent)</text>
+  <text x="300" y="774" text-anchor="middle" class="box-sub">log_events · insights</text>
+  <text x="300" y="786" text-anchor="middle" class="box-sub">health_scores</text>
+  <text x="300" y="797" text-anchor="middle" class="box-sub">analysis_summaries</text>
+
+  <!-- Loki -->
+  <rect x="405" y="740" width="140" height="58" rx="10" fill="url(#gLoki)"/>
+  <text x="475" y="760" text-anchor="middle" class="box-title">Loki</text>
+  <text x="475" y="774" text-anchor="middle" class="box-sub">LogQL queries</text>
+  <text x="475" y="786" text-anchor="middle" class="box-sub">error stats per service</text>
+  <text x="475" y="797" text-anchor="middle" class="box-port">AI agent queries directly</text>
+
+  <!-- OpenAI -->
+  <rect x="570" y="740" width="120" height="58" rx="10" fill="url(#gAgent)"/>
+  <text x="630" y="760" text-anchor="middle" class="box-title">OpenAI</text>
+  <text x="630" y="774" text-anchor="middle" class="box-sub">GPT-4o-mini</text>
+  <text x="630" y="786" text-anchor="middle" class="box-sub">Analyst + Triage</text>
+  <text x="630" y="797" text-anchor="middle" class="box-port">via Anthropic Agents SDK</text>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!--  LAYER: FRONTEND                                -->
+  <!-- ═══════════════════════════════════════════════ -->
+  <rect x="730" y="50" width="340" height="760" rx="16"
+        fill="rgba(236,72,153,0.06)" stroke="#ec4899" stroke-width="1.5" stroke-dasharray="6 3"/>
+  <text x="748" y="72" class="layer-label" fill="#f472b6">🎨  Frontend — React + Vite + Tailwind</text>
+
+  <!-- Dashboard box -->
+  <rect x="750" y="85" width="300" height="200" rx="10" fill="url(#gFront)" filter="url(#glowPink)"/>
+  <text x="900" y="108" text-anchor="middle" class="box-title" font-size="14">Log Dashboard</text>
+  <text x="900" y="126" text-anchor="middle" class="box-sub">React 18 · TypeScript · Tailwind CSS</text>
+  <text x="900" y="142" text-anchor="middle" class="box-sub">Served via Nginx</text>
+
+  <text x="760" y="162" class="box-sub" font-weight="700" fill="white">Pages:</text>
+  <text x="760" y="176" class="box-sub">📊  Dashboard — live metrics</text>
+  <text x="760" y="190" class="box-sub">💡  Insights — AI findings</text>
+  <text x="760" y="204" class="box-sub">🏥  Health Scores — per service</text>
+  <text x="760" y="218" class="box-sub">📈  Analytics — trends & charts</text>
+  <text x="760" y="234" class="box-sub">🔴  Live Alerts — WebSocket feed</text>
+  <text x="760" y="252" class="box-sub" fill="#fbbf24">REST polls /api/v1/* → FastAPI</text>
+  <text x="760" y="266" class="box-sub" fill="#fbbf24">WebSocket /ws/live → real-time AI</text>
+  <text x="760" y="280" class="box-sub" fill="#34d399">Traefik ingress /log-api/*</text>
+
+  <!-- k8s box -->
+  <rect x="750" y="308" width="300" height="200" rx="10" fill="rgba(15,23,42,0.8)" stroke="#475569" stroke-width="1.5"/>
+  <text x="900" y="330" text-anchor="middle" class="box-title" fill="#94a3b8">☸️  Kubernetes (k3d)</text>
+  <text x="760" y="352" class="box-sub" fill="#64748b">k8s/log-agent/log-agent.yaml</text>
+  <text x="760" y="366" class="box-sub" fill="#64748b">k8s/log-agent/log-dashboard.yaml</text>
+  <text x="760" y="380" class="box-sub" fill="#64748b">k8s/log-agent/log-agent-ingress.yaml</text>
+  <text x="760" y="394" class="box-sub" fill="#64748b">k8s/postgres/postgres-loginsights.yaml</text>
+  <text x="760" y="414" class="box-sub" fill="#94a3b8">Local registry: myregistry.localhost:5050</text>
+  <text x="760" y="428" class="box-sub" fill="#94a3b8">Scripts: deploy-log-agent.sh</text>
+  <text x="760" y="442" class="box-sub" fill="#94a3b8">         teardown-log-agent.sh</text>
+  <text x="760" y="460" class="box-sub" fill="#94a3b8">Traefik ingress controller</text>
+  <text x="760" y="476" class="box-sub" fill="#94a3b8">Prometheus metrics exposed</text>
+  <text x="760" y="494" class="box-sub" fill="#94a3b8">Alembic DB migrations</text>
+
+  <!-- Legend box -->
+  <rect x="750" y="530" width="300" height="270" rx="10" fill="rgba(15,23,42,0.8)" stroke="#334155" stroke-width="1.5"/>
+  <text x="900" y="552" text-anchor="middle" class="box-title" fill="#e2e8f0">Legend</text>
+
+  <!-- legend items -->
+  <line x1="765" y1="566" x2="800" y2="566" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <text x="808" y="570" class="box-sub">Structured JSON logs (logback → Kafka)</text>
+
+  <line x1="765" y1="586" x2="800" y2="586" stroke="#fb923c" stroke-width="2" marker-end="url(#arrowOrange)"/>
+  <text x="808" y="590" class="box-sub">Kafka consume (aiokafka)</text>
+
+  <line x1="765" y1="606" x2="800" y2="606" stroke="#f87171" stroke-width="2" marker-end="url(#arrowRed)"/>
+  <text x="808" y="610" class="box-sub">Redis pub/sub (real-time alert)</text>
+
+  <line x1="765" y1="626" x2="800" y2="626" stroke="#d946ef" stroke-width="2" marker-end="url(#arrowPink)"/>
+  <text x="808" y="630" class="box-sub">WebSocket push</text>
+
+  <line x1="765" y1="646" x2="800" y2="646" stroke="#34d399" stroke-width="2" marker-end="url(#arrowGreen)"/>
+  <text x="808" y="650" class="box-sub">PostgreSQL bulk insert</text>
+
+  <line x1="765" y1="666" x2="800" y2="666" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrowCyan)"/>
+  <text x="808" y="670" class="box-sub">Loki LogQL query (HTTP)</text>
+
+  <line x1="765" y1="686" x2="800" y2="686" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrowYellow)"/>
+  <text x="808" y="690" class="box-sub">OpenAI API (GPT-4o-mini)</text>
+
+  <line x1="765" y1="706" x2="800" y2="706" stroke="#ec4899" stroke-width="2" marker-end="url(#arrowPink)"/>
+  <text x="808" y="710" class="box-sub">REST API poll (HTTP)</text>
+
+  <line x1="765" y1="726" x2="800" y2="726" stroke="#a78bfa" stroke-width="2" stroke-dasharray="4 2" marker-end="url(#arrowPurple)"/>
+  <text x="808" y="730" class="box-sub">Scheduled trigger (APScheduler)</text>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!--  ANIMATED FLOW PATHS                            -->
+  <!-- ═══════════════════════════════════════════════ -->
+
+  <!-- 1. JVM services → Kafka service-logs (blue, down) -->
+  <path id="p1" d="M259,173 L259,248" stroke="#60a5fa" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowBlue)"/>
+  <path id="p1b" d="M407,173 L407,248" stroke="#60a5fa" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowBlue)"/>
+  <path id="p1c" d="M555,173 L555,248" stroke="#60a5fa" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowBlue)"/>
+  <text x="290" y="214" class="flow-label" fill="#60a5fa">JSON logs</text>
+
+  <!-- 2. Kafka → Python Consumer (orange, down) -->
+  <path id="p2" d="M140,296 L135,370" stroke="#fb923c" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowOrange)"/>
+  <text x="148" y="340" class="flow-label" fill="#fb923c">consume</text>
+
+  <!-- 3. Consumer → TriageAgent (purple, right) -->
+  <path id="p3" d="M220,407 L250,407" stroke="#c084fc" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowPurple)"/>
+  <text x="222" y="400" class="flow-label" fill="#c084fc" font-size="8">ERROR/CRIT</text>
+
+  <!-- 4. TriageAgent → Redis (red, down) -->
+  <path id="p4" d="M330,445 L330,590 Q330,630 200,680 Q170,700 125,740" stroke="#f87171" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowRed)"/>
+  <text x="290" y="610" class="flow-label" fill="#f87171">publish alert</text>
+
+  <!-- 5. Consumer → PostgreSQL (green, down) -->
+  <path id="p5" d="M135,545 L135,600 Q135,640 240,680 Q260,695 300,740" stroke="#34d399" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowGreen)"/>
+  <text x="155" y="640" class="flow-label" fill="#34d399">bulk insert</text>
+
+  <!-- 6. Scheduler → LogAnalystAgent (blue dashed) -->
+  <path id="p6" d="M220,505 Q230,490 440,480" stroke="#38bdf8" stroke-width="1.5" fill="none" opacity="0.4" stroke-dasharray="5 3" marker-end="url(#arrowCyan)"/>
+  <text x="300" y="486" class="flow-label" fill="#38bdf8">trigger</text>
+
+  <!-- 7. LogAnalystAgent → Loki (cyan) -->
+  <path id="p7" d="M525,445 L525,590 Q525,640 490,700 Q480,720 475,740" stroke="#22d3ee" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowCyan)"/>
+  <text x="535" y="620" class="flow-label" fill="#22d3ee">LogQL</text>
+
+  <!-- 8. LogAnalystAgent → OpenAI (yellow) -->
+  <path id="p8" d="M610,407 Q650,380 630,720 Q630,730 630,740" stroke="#fbbf24" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowYellow)"/>
+  <text x="650" y="580" class="flow-label" fill="#fbbf24">GPT-4o</text>
+
+  <!-- 9. LogAnalystAgent → PostgreSQL (green) -->
+  <path id="p9" d="M525,540 Q430,600 380,700 Q360,720 300,740" stroke="#34d399" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowGreen)"/>
+  <text x="420" y="660" class="flow-label" fill="#34d399">save insights</text>
+
+  <!-- 10. Redis → WebSocket/FastAPI (red, right) -->
+  <path id="p10" d="M195,769 Q480,769 610,530" stroke="#f87171" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowRed)"/>
+
+  <!-- 11. FastAPI WebSocket → Frontend (pink) -->
+  <path id="p11" d="M610,505 Q680,505 750,200" stroke="#ec4899" stroke-width="1.5" fill="none" opacity="0.4" marker-end="url(#arrowPink)"/>
+  <text x="680" y="380" class="flow-label" fill="#ec4899">WebSocket push</text>
+
+  <!-- 12. Frontend REST → FastAPI (pink dashed) -->
+  <path id="p12" d="M750,220 Q700,430 660,510" stroke="#ec4899" stroke-width="1" fill="none" opacity="0.25" stroke-dasharray="4 3" marker-end="url(#arrowPink)"/>
+  <text x="700" y="460" class="flow-label" fill="#ec4899" font-size="8">REST poll</text>
+
+  <!-- ═══════════════════════════════════════════════ -->
+  <!--  ANIMATED CURSOR DOTS                           -->
+  <!-- ═══════════════════════════════════════════════ -->
+
+  <!-- dot on p1: JVM → Kafka (order) -->
+  <circle r="5" fill="#60a5fa" filter="url(#glowBlue)" opacity="0.9">
+    <animateMotion dur="2s" repeatCount="indefinite" begin="0s">
+      <mpath href="#p1"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p1b: JVM → Kafka (inventory) -->
+  <circle r="5" fill="#60a5fa" filter="url(#glowBlue)" opacity="0.9">
+    <animateMotion dur="2s" repeatCount="indefinite" begin="0.3s">
+      <mpath href="#p1b"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p1c: JVM → Kafka (payment) -->
+  <circle r="5" fill="#60a5fa" filter="url(#glowBlue)" opacity="0.9">
+    <animateMotion dur="2s" repeatCount="indefinite" begin="0.6s">
+      <mpath href="#p1c"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p2: Kafka → Consumer -->
+  <circle r="5" fill="#fb923c" filter="url(#glowOrange)" opacity="0.9">
+    <animateMotion dur="1.8s" repeatCount="indefinite" begin="0.4s">
+      <mpath href="#p2"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p3: Consumer → TriageAgent -->
+  <circle r="5" fill="#c084fc" filter="url(#glowPurple)" opacity="0.9">
+    <animateMotion dur="1.5s" repeatCount="indefinite" begin="0.8s">
+      <mpath href="#p3"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p4: TriageAgent → Redis -->
+  <circle r="5" fill="#f87171" opacity="0.9">
+    <animateMotion dur="3s" repeatCount="indefinite" begin="1s">
+      <mpath href="#p4"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p5: Consumer → PostgreSQL -->
+  <circle r="5" fill="#34d399" opacity="0.9">
+    <animateMotion dur="3.5s" repeatCount="indefinite" begin="0.2s">
+      <mpath href="#p5"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p6: Scheduler → LogAnalystAgent -->
+  <circle r="5" fill="#38bdf8" opacity="0.9">
+    <animateMotion dur="4s" repeatCount="indefinite" begin="1.5s">
+      <mpath href="#p6"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p7: AnalystAgent → Loki -->
+  <circle r="5" fill="#22d3ee" opacity="0.9">
+    <animateMotion dur="3.5s" repeatCount="indefinite" begin="2s">
+      <mpath href="#p7"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p8: AnalystAgent → OpenAI -->
+  <circle r="5" fill="#fbbf24" opacity="0.9">
+    <animateMotion dur="4s" repeatCount="indefinite" begin="2.5s">
+      <mpath href="#p8"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p9: AnalystAgent → PostgreSQL -->
+  <circle r="5" fill="#34d399" opacity="0.9">
+    <animateMotion dur="3.5s" repeatCount="indefinite" begin="3s">
+      <mpath href="#p9"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p10: Redis → FastAPI WS -->
+  <circle r="5" fill="#f87171" opacity="0.9">
+    <animateMotion dur="2.5s" repeatCount="indefinite" begin="1.2s">
+      <mpath href="#p10"/>
+    </animateMotion>
+  </circle>
+
+  <!-- dot on p11: FastAPI WS → Frontend -->
+  <circle r="5" fill="#ec4899" filter="url(#glowPink)" opacity="0.9">
+    <animateMotion dur="2s" repeatCount="indefinite" begin="0.5s">
+      <mpath href="#p11"/>
+    </animateMotion>
+  </circle>
+
+  <!-- second dots for density -->
+  <circle r="3.5" fill="#60a5fa" opacity="0.6">
+    <animateMotion dur="2s" repeatCount="indefinite" begin="1s">
+      <mpath href="#p1"/>
+    </animateMotion>
+  </circle>
+  <circle r="3.5" fill="#fb923c" opacity="0.6">
+    <animateMotion dur="1.8s" repeatCount="indefinite" begin="1.2s">
+      <mpath href="#p2"/>
+    </animateMotion>
+  </circle>
+  <circle r="3.5" fill="#ec4899" opacity="0.6">
+    <animateMotion dur="2s" repeatCount="indefinite" begin="1.3s">
+      <mpath href="#p11"/>
+    </animateMotion>
+  </circle>
+  <circle r="3.5" fill="#f87171" opacity="0.6">
+    <animateMotion dur="3s" repeatCount="indefinite" begin="2.5s">
+      <mpath href="#p4"/>
+    </animateMotion>
+  </circle>
+
+</svg>
+
+<p style="text-align:center; color:#334155; font-size:11px; padding: 12px 0 20px;">
+  🔵 Log Flow &nbsp;|&nbsp; 🟠 Kafka Consume &nbsp;|&nbsp; 🟣 AI Triage &nbsp;|&nbsp;
+  🔴 Redis Alert &nbsp;|&nbsp; 🟢 DB Insert &nbsp;|&nbsp; 🩷 WebSocket Push &nbsp;|&nbsp;
+  🟡 OpenAI &nbsp;|&nbsp; 🩵 Loki Query
+</p>
+
+</body>
+</html>

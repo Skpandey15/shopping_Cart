@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-service
+  namespace: ecommerce
+spec:
+  template:
+    metadata:
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "auth-service"
+        vault.hashicorp.com/agent-inject-secret-application.properties: "secret/data/ecommerce/postgres/auth"
+        vault.hashicorp.com/agent-inject-template-application.properties: |
+          {{- with secret "secret/data/ecommerce/postgres/auth" }}
+          POSTGRES_PASSWORD={{ .Data.data.password }}
+          {{- end }}
+          {{- with secret "secret/data/ecommerce/jwt" }}
+          JWT_SECRET={{ .Data.data.secret }}
+          {{- end }}
+        vault.hashicorp.com/agent-inject-secret-jwt: "secret/data/ecommerce/jwt"
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/address: "http://vault-svc.vault.svc.cluster.local:8200"
+    spec:
+      serviceAccountName: auth-service

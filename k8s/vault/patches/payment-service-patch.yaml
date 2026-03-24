@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  namespace: ecommerce
+spec:
+  template:
+    metadata:
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "payment-service"
+        vault.hashicorp.com/agent-inject-secret-application.properties: "secret/data/ecommerce/postgres/payment"
+        vault.hashicorp.com/agent-inject-template-application.properties: |
+          {{- with secret "secret/data/ecommerce/postgres/payment" }}
+          POSTGRES_PASSWORD={{ .Data.data.password }}
+          {{- end }}
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/address: "http://vault-svc.vault.svc.cluster.local:8200"
+    spec:
+      serviceAccountName: payment-service

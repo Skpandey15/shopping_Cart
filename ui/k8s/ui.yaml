@@ -1,0 +1,82 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ecommerce
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ecommerce-ui
+  namespace: ecommerce
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ecommerce-ui
+  template:
+    metadata:
+      labels:
+        app: ecommerce-ui
+    spec:
+      containers:
+        - name: ecommerce-ui
+          image: ecommerce-ui:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "200m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ecommerce-ui-svc
+  namespace: ecommerce
+spec:
+  selector:
+    app: ecommerce-ui
+  ports:
+    - port: 80
+      targetPort: 80
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ecommerce-ui-route
+  namespace: ecommerce
+spec:
+  entryPoints:
+    - web
+  routes:
+    # API paths → nginx (nginx proxies to gateway with full response buffering)
+    # Higher priority than the gateway catch-all so these win.
+    - match: PathPrefix(`/auth`) || PathPrefix(`/orders`) || PathPrefix(`/inventory`) || PathPrefix(`/payments`)
+      kind: Rule
+      priority: 50
+      services:
+        - name: ecommerce-ui-svc
+          port: 80
+    # UI static files
+    - match: PathPrefix(`/app`)
+      kind: Rule
+      priority: 10
+      services:
+        - name: ecommerce-ui-svc
+          port: 80
+      middlewares:
+        - name: strip-app-prefix
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-app-prefix
+  namespace: ecommerce
+spec:
+  stripPrefix:
+    prefixes:
+      - /app

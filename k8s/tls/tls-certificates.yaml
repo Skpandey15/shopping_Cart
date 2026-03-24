@@ -1,0 +1,42 @@
+---
+# TLS certificate for Traefik (Browser → Traefik hop)
+# Covers localhost + all cluster-internal names
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ecommerce-tls
+  namespace: ecommerce
+spec:
+  secretName: ecommerce-tls-secret
+  duration: 87600h   # 10 years — dev cert, no rotation needed
+  renewBefore: 720h
+  commonName: localhost
+  dnsNames:
+    - localhost
+    - "*.localhost"
+    - ecommerce-ui-svc.ecommerce.svc.cluster.local
+    - api-gateway-svc.ecommerce.svc.cluster.local
+  ipAddresses:
+    - 127.0.0.1
+  issuerRef:
+    name: ca-issuer
+    kind: ClusterIssuer
+---
+# TLS certificate for nginx (Traefik → nginx hop)
+# Traefik will connect to nginx over HTTPS, negotiating HTTP/2 via ALPN
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: nginx-tls
+  namespace: ecommerce
+spec:
+  secretName: nginx-tls-secret
+  duration: 87600h
+  renewBefore: 720h
+  commonName: ecommerce-ui-svc
+  dnsNames:
+    - ecommerce-ui-svc
+    - ecommerce-ui-svc.ecommerce.svc.cluster.local
+  issuerRef:
+    name: ca-issuer
+    kind: ClusterIssuer

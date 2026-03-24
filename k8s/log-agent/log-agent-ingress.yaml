@@ -1,0 +1,58 @@
+---
+# Strip /logs prefix before forwarding to log-dashboard nginx (serves from /)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-logs-prefix
+  namespace: ecommerce
+spec:
+  stripPrefix:
+    prefixes:
+      - /logs
+
+---
+# Strip /log-api prefix before forwarding to log-agent FastAPI (serves from /)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-log-api-prefix
+  namespace: ecommerce
+spec:
+  stripPrefix:
+    prefixes:
+      - /log-api
+
+---
+# IngressRoute: route /logs/* to the log-dashboard UI
+#               route /log-api/* to the log-agent FastAPI
+# Mirrors the same pattern as the /app route in ingress.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: log-dashboard-route
+  namespace: ecommerce
+spec:
+  entryPoints:
+    - websecure
+  tls:
+    secretName: ecommerce-tls-secret
+  routes:
+    # Log Dashboard UI — React app served by nginx
+    - match: PathPrefix(`/logs`)
+      kind: Rule
+      priority: 15
+      middlewares:
+        - name: strip-logs-prefix
+      services:
+        - name: log-dashboard-svc
+          port: 80
+
+    # Log Agent API — FastAPI (REST + WebSocket + /docs + /metrics + /health)
+    - match: PathPrefix(`/log-api`)
+      kind: Rule
+      priority: 16
+      middlewares:
+        - name: strip-log-api-prefix
+      services:
+        - name: log-agent-svc
+          port: 8000

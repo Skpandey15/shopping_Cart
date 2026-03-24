@@ -1,0 +1,61 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ecommerce-ui
+  namespace: ecommerce
+  labels:
+    app: ecommerce-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ecommerce-ui
+  template:
+    metadata:
+      labels:
+        app: ecommerce-ui
+    spec:
+      containers:
+        - name: ecommerce-ui
+          image: ecommerce-ui:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80    # HTTP (redirects to HTTPS)
+            - containerPort: 443   # HTTPS + HTTP/2
+          resources:
+            requests: { cpu: 50m,  memory: 64Mi  }
+            limits:   { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            # nginx-tls-secret is created by cert-manager
+            - name: tls-certs
+              mountPath: /etc/nginx/certs
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /index.html
+              port: 443
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: tls-certs
+          secret:
+            secretName: nginx-tls-secret   # created by cert-manager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ecommerce-ui-svc
+  namespace: ecommerce
+spec:
+  type: ClusterIP
+  selector:
+    app: ecommerce-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+    - name: https
+      port: 443
+      targetPort: 443

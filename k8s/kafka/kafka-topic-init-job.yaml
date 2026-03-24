@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topic-init
+  namespace: ecommerce
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: kafka-topic-init
+          image: apache/kafka:3.9.0
+          command:
+            - /bin/bash
+            - -c
+            - |
+              BOOTSTRAP="kafka.ecommerce.svc.cluster.local:9092"
+
+              echo "Waiting for Kafka to be ready..."
+              until /opt/kafka/bin/kafka-topics.sh --bootstrap-server $BOOTSTRAP --list > /dev/null 2>&1; do
+                sleep 3
+              done
+              echo "Kafka is ready. Creating topics..."
+
+              create_topic() {
+                /opt/kafka/bin/kafka-topics.sh --bootstrap-server $BOOTSTRAP \
+                  --create --if-not-exists \
+                  --topic "$1" \
+                  --partitions 3 \
+                  --replication-factor 2
+              }
+
+              create_topic ecommerce.orders.order-created
+              create_topic ecommerce.orders.order-confirmed
+              create_topic ecommerce.orders.order-cancelled
+              create_topic ecommerce.inventory.inventory-reserved
+              create_topic ecommerce.inventory.inventory-reservation-failed
+              create_topic ecommerce.inventory.inventory-released
+              create_topic ecommerce.payments.payment-completed
+              create_topic ecommerce.payments.payment-failed
+
+              echo "All topics created:"
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server $BOOTSTRAP --list
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

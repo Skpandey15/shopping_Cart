@@ -1,0 +1,570 @@
+openapi: 3.0.3
+info:
+  title: E-Commerce Saga API
+  description: |
+    Choreography-based Saga for E-Commerce Order Placement.
+
+    **Architecture:**
+    - All requests flow through the **API Gateway** at `localhost:8090`
+    - JWT Bearer token required on all endpoints except `/auth/register` and `/auth/login`
+    - Order saga events flow via Kafka: `ORDER_CREATED → INVENTORY_RESERVED → PAYMENT_COMPLETED → ORDER_CONFIRMED`
+    - Compensation: `PAYMENT_FAILED → INVENTORY_RELEASED → ORDER_CANCELLED`
+
+    **Kafka Topics:**
+    | Topic | Publisher | Consumer |
+    |---|---|---|
+    | `ecommerce.orders.order-created` | order-service | inventory-service |
+    | `ecommerce.inventory.inventory-reserved` | inventory-service | payment-service |
+    | `ecommerce.payments.payment-completed` | payment-service | order-service |
+    | `ecommerce.payments.payment-failed` | payment-service | inventory-service |
+    | `ecommerce.inventory.inventory-released` | inventory-service | order-service |
+    | `ecommerce.inventory.inventory-reservation-failed` | inventory-service | order-service |
+  version: 1.0.0
+  contact:
+    name: E-Commerce Saga
+
+servers:
+  - url: http://localhost:8090
+    description: Local k3d cluster (Traefik ingress)
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Auth
+    description: Authentication — register, login, token refresh
+  - name: Orders
+    description: Order placement and status
+  - name: Inventory
+    description: Stock levels and product info
+  - name: Payments
+    description: Payment transaction info
+
+paths:
+
+  # ── Auth ────────────────────────────────────────────────────────────
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new customer account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: john@example.com
+              password: Secret1234!
+              fullName: John Doe
+      responses:
+        '201':
+          description: Account created — returns JWT pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Validation error (weak password, invalid email)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: john@example.com
+              password: Secret1234!
+      responses:
+        '200':
+          description: Login successful — returns JWT pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token using a valid refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+                  format: uuid
+            example:
+              refreshToken: 2477c5e8-e344-4d20-978d-a91ec872edc7
+      responses:
+        '200':
+          description: New JWT pair issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Refresh token expired or revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke a refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+                  format: uuid
+      responses:
+        '204':
+          description: Token revoked successfully
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current user profile (reads X-User-Id injected by gateway)
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ── Orders ──────────────────────────────────────────────────────────
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Place a new order — triggers the saga
+      description: |
+        Creates an order in **PENDING** status and publishes `ORDER_CREATED` to Kafka.
+        The saga then proceeds asynchronously:
+        1. Inventory service reserves stock
+        2. Payment service charges the customer
+        3. Order transitions to **CONFIRMED** or **CANCELLED**
+
+        **Test triggers:**
+        - `customerId: "FAIL_PAYMENT"` → payment always fails
+        - `totalAmount > 1000` → payment always fails (amount threshold)
+        - `quantity > availableQty` → inventory reservation fails
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+            examples:
+              happy_path:
+                summary: Happy path (CONFIRMED)
+                value:
+                  customerId: CUST-001
+                  totalAmount: 99.98
+                  items:
+                    - productId: PROD-001
+                      quantity: 2
+                      unitPrice: 49.99
+              payment_fails:
+                summary: Payment failure path (CANCELLED)
+                value:
+                  customerId: FAIL_PAYMENT
+                  totalAmount: 200.00
+                  items:
+                    - productId: PROD-002
+                      quantity: 1
+                      unitPrice: 200.00
+              inventory_fails:
+                summary: Insufficient stock (CANCELLED)
+                value:
+                  customerId: CUST-003
+                  totalAmount: 9999.00
+                  items:
+                    - productId: PROD-002
+                      quantity: 999
+                      unitPrice: 10.00
+              amount_threshold:
+                summary: Amount exceeds 1000 threshold (CANCELLED)
+                value:
+                  customerId: CUST-RICH
+                  totalAmount: 1500.00
+                  items:
+                    - productId: PROD-003
+                      quantity: 1
+                      unitPrice: 1500.00
+      responses:
+        '201':
+          description: Order accepted — poll GET /orders/{orderId} for final status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Circuit breaker open — order service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /orders/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Get order status and details
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+      responses:
+        '200':
+          description: Order details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '404':
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ── Inventory ────────────────────────────────────────────────────────
+  /inventory/{productId}:
+    get:
+      tags: [Inventory]
+      summary: Get stock level for a product
+      description: Public endpoint — no JWT required
+      security: []
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: PROD-001
+      responses:
+        '200':
+          description: Product stock info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductStock'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ── Payments ─────────────────────────────────────────────────────────
+  /payments/order/{orderId}:
+    get:
+      tags: [Payments]
+      summary: Get payment transaction for an order
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+      responses:
+        '200':
+          description: Payment transaction details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '404':
+          description: No payment found for this order (e.g. inventory failed before payment)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT issued by /auth/login or /auth/register
+
+  schemas:
+
+    RegisterRequest:
+      type: object
+      required: [email, password, fullName]
+      properties:
+        email:
+          type: string
+          format: email
+          example: john@example.com
+        password:
+          type: string
+          minLength: 8
+          description: Must be at least 8 characters
+          example: Secret1234!
+        fullName:
+          type: string
+          example: John Doe
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: JWT — valid for 15 minutes
+          example: eyJhbGciOiJIUzI1NiJ9...
+        refreshToken:
+          type: string
+          format: uuid
+          description: Refresh token — valid for 7 days
+          example: 2477c5e8-e344-4d20-978d-a91ec872edc7
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          description: Access token TTL in seconds
+          example: 900
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [CUSTOMER, ADMIN]
+
+    UserProfile:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        fullName:
+          type: string
+        role:
+          type: string
+          enum: [CUSTOMER, ADMIN]
+        createdAt:
+          type: string
+          format: date-time
+
+    CreateOrderRequest:
+      type: object
+      required: [customerId, totalAmount, items]
+      properties:
+        customerId:
+          type: string
+          example: CUST-001
+        totalAmount:
+          type: number
+          format: double
+          example: 99.98
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItemRequest'
+
+    OrderItemRequest:
+      type: object
+      required: [productId, quantity, unitPrice]
+      properties:
+        productId:
+          type: string
+          example: PROD-001
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        unitPrice:
+          type: number
+          format: double
+          example: 49.99
+
+    OrderResponse:
+      type: object
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, CONFIRMED, CANCELLED]
+          description: |
+            - **PENDING** — saga in progress
+            - **CONFIRMED** — payment succeeded
+            - **CANCELLED** — inventory or payment failed (see cancelReason)
+        totalAmount:
+          type: number
+          format: double
+        transactionId:
+          type: string
+          description: Payment transaction ID (only when CONFIRMED)
+        cancelReason:
+          type: string
+          description: Why the order was cancelled (only when CANCELLED)
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemResponse'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    OrderItemResponse:
+      type: object
+      properties:
+        productId:
+          type: string
+        quantity:
+          type: integer
+        unitPrice:
+          type: number
+
+    ProductStock:
+      type: object
+      properties:
+        productId:
+          type: string
+          example: PROD-001
+        name:
+          type: string
+          example: Wireless Headphones
+        availableQty:
+          type: integer
+          example: 48
+        reservedQty:
+          type: integer
+          example: 2
+
+    PaymentResponse:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+        amount:
+          type: number
+          format: double
+        status:
+          type: string
+          enum: [SUCCESS, FAILED]
+        failReason:
+          type: string
+          description: Populated only when status is FAILED
+        createdAt:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+        path:
+          type: string

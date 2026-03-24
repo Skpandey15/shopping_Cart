@@ -1,0 +1,73 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ui
+  namespace: ecommerce
+  labels:
+    app: kafka-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka-ui
+  template:
+    metadata:
+      labels:
+        app: kafka-ui
+    spec:
+      containers:
+        - name: kafka-ui
+          image: provectuslabs/kafka-ui:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: KAFKA_CLUSTERS_0_NAME
+              value: "micro-lab"
+            - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
+              value: "kafka-0.kafka-headless.ecommerce.svc.cluster.local:9092,kafka-1.kafka-headless.ecommerce.svc.cluster.local:9092"
+            - name: SERVER_SERVLET_CONTEXT_PATH
+              value: "/kafka-ui"
+            - name: DYNAMIC_CONFIG_ENABLED
+              value: "true"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ui-svc
+  namespace: ecommerce
+spec:
+  type: ClusterIP
+  selector:
+    app: kafka-ui
+  ports:
+    - port: 8080
+      targetPort: 8080
+
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: kafka-ui-route
+  namespace: ecommerce
+spec:
+  entryPoints:
+    - websecure    # HTTPS + HTTP/2
+  tls:
+    secretName: ecommerce-tls-secret
+  routes:
+    - match: PathPrefix(`/kafka-ui`)
+      kind: Rule
+      priority: 20
+      services:
+        - name: kafka-ui-svc
+          port: 8080

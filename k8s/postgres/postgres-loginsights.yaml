@@ -1,0 +1,84 @@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-loginsights-secret
+  namespace: ecommerce
+type: Opaque
+stringData:
+  POSTGRES_USER:     loginsights_user
+  POSTGRES_PASSWORD: loginsights_password
+  POSTGRES_DB:       loginsightsdb
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-loginsights-pvc
+  namespace: ecommerce
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-loginsights
+  namespace: ecommerce
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-loginsights
+  template:
+    metadata:
+      labels:
+        app: postgres-loginsights
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: postgres-loginsights-secret, key: POSTGRES_USER }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: postgres-loginsights-secret, key: POSTGRES_PASSWORD }
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: { name: postgres-loginsights-secret, key: POSTGRES_DB }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits:   { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "loginsights_user", "-d", "loginsightsdb"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-loginsights-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-loginsights-svc
+  namespace: ecommerce
+spec:
+  type: ClusterIP
+  selector:
+    app: postgres-loginsights
+  ports:
+    - port: 5432
+      targetPort: 5432

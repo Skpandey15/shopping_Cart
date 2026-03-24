@@ -1,0 +1,21 @@
+# Node
+node_modules/
+ui/node_modules/
+
+# Java
+target/
+
+# Build
+dist/
+
+# IDE
+.idea/
+.vscode/
+
+# Secrets
+.env
+vault-credentials.txtpostman_collection.json 
+vault-credentials.txt 
+postman_collection.json 
+vault-credentials.txt 
+postman_collection.json 

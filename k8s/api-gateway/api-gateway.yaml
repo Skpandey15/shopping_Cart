@@ -1,0 +1,90 @@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-gateway-secret
+  namespace: ecommerce
+type: Opaque
+stringData:
+  # base64("mySuperSecretKeyForJWTAuthentication123") — rotate in production
+  JWT_SECRET: "bXlTdXBlclNlY3JldEtleUZvckpXVEF1dGhlbnRpY2F0aW9uMTIz"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-gateway-config
+  namespace: ecommerce
+data:
+  REDIS_HOST:            "redis-svc"
+  REDIS_PORT:            "6379"
+  AUTH_SERVICE_URL:      "http://auth-service-svc:8080"
+  ORDER_SERVICE_URL:     "http://order-service-svc:8080"
+  INVENTORY_SERVICE_URL: "http://inventory-service-svc:8080"
+  PAYMENT_SERVICE_URL:   "http://payment-service-svc:8080"
+  SECURITY_ENABLED:      "true"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: ecommerce
+  labels:
+    app: api-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: api-gateway
+          image: api-gateway:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: api-gateway-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: api-gateway-secret
+                  key: JWT_SECRET
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits:   { cpu: 800m, memory: 512Mi }
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 40
+            periodSeconds: 20
+
+---
+# Internal service — only the NGINX Ingress talks to the gateway
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway-svc
+  namespace: ecommerce
+spec:
+  type: ClusterIP
+  selector:
+    app: api-gateway
+  ports:
+    - port: 8080
+      targetPort: 8080

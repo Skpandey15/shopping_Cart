@@ -1,0 +1,199 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasource
+  namespace: monitoring
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-svc.monitoring.svc.cluster.local:9090/prometheus
+        isDefault: false
+        editable: true
+      - name: Loki
+        type: loki
+        access: proxy
+        url: http://loki-gateway.monitoring.svc.cluster.local
+        isDefault: true
+        editable: true
+        jsonData:
+          maxLines: 1000
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-provider
+  namespace: monitoring
+data:
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: ecommerce
+        type: file
+        disableDeletion: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard
+  namespace: monitoring
+data:
+  ecommerce.json: |
+    {
+      "title": "E-Commerce Saga",
+      "uid": "ecommerce-saga",
+      "schemaVersion": 36,
+      "refresh": "10s",
+      "time": { "from": "now-30m", "to": "now" },
+      "panels": [
+        {
+          "id": 1, "type": "stat", "title": "HTTP Requests / sec",
+          "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+          "targets": [{ "expr": "sum(rate(http_server_requests_seconds_count[1m]))", "legendFormat": "req/s" }]
+        },
+        {
+          "id": 2, "type": "stat", "title": "Error Rate %",
+          "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+          "targets": [{ "expr": "100 * sum(rate(http_server_requests_seconds_count{status=~'5..'}[1m])) / sum(rate(http_server_requests_seconds_count[1m]))", "legendFormat": "error %" }]
+        },
+        {
+          "id": 3, "type": "stat", "title": "JVM Heap Used (MB) — Order Service",
+          "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+          "targets": [{ "expr": "jvm_memory_used_bytes{area='heap', service='order-service'} / 1048576", "legendFormat": "heap MB" }]
+        },
+        {
+          "id": 4, "type": "stat", "title": "Active DB Connections",
+          "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+          "targets": [{ "expr": "sum(hikaricp_connections_active)", "legendFormat": "active" }]
+        },
+        {
+          "id": 5, "type": "timeseries", "title": "HTTP Request Rate by Service",
+          "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+          "targets": [{ "expr": "sum by(service) (rate(http_server_requests_seconds_count[1m]))", "legendFormat": "{{service}}" }]
+        },
+        {
+          "id": 6, "type": "timeseries", "title": "HTTP P99 Latency by Service (ms)",
+          "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+          "targets": [{ "expr": "histogram_quantile(0.99, sum by(service, le) (rate(http_server_requests_seconds_bucket[1m]))) * 1000", "legendFormat": "{{service}}" }]
+        },
+        {
+          "id": 7, "type": "timeseries", "title": "Kafka Consumer Lag",
+          "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+          "targets": [{ "expr": "sum by(topic) (kafka_consumer_records_lag)", "legendFormat": "{{topic}}" }]
+        },
+        {
+          "id": 8, "type": "timeseries", "title": "JVM Heap Used by Service (MB)",
+          "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+          "targets": [{ "expr": "jvm_memory_used_bytes{area='heap'} / 1048576", "legendFormat": "{{service}}" }]
+        },
+        {
+          "id": 9, "type": "timeseries", "title": "Circuit Breaker State (1=CLOSED, 0=OPEN)",
+          "gridPos": { "x": 0, "y": 20, "w": 12, "h": 6 },
+          "targets": [{ "expr": "resilience4j_circuitbreaker_state", "legendFormat": "{{name}}" }]
+        },
+        {
+          "id": 10, "type": "timeseries", "title": "DB Connection Pool — Active vs Idle",
+          "gridPos": { "x": 12, "y": 20, "w": 12, "h": 6 },
+          "targets": [
+            { "expr": "sum by(pool) (hikaricp_connections_active)", "legendFormat": "active - {{pool}}" },
+            { "expr": "sum by(pool) (hikaricp_connections_idle)", "legendFormat": "idle - {{pool}}" }
+          ]
+        }
+      ]
+    }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+  labels:
+    app: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:10.4.2
+          env:
+            - name: GF_SERVER_ROOT_URL
+              value: "http://localhost:8090/grafana"
+            - name: GF_SERVER_SERVE_FROM_SUB_PATH
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: "Admin"
+            - name: GF_AUTH_DISABLE_LOGIN_FORM
+              value: "true"
+            - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+              value: "/var/lib/grafana/dashboards/ecommerce.json"
+          ports:
+            - containerPort: 3000
+          volumeMounts:
+            - name: datasource
+              mountPath: /etc/grafana/provisioning/datasources
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+            - name: dashboard
+              mountPath: /var/lib/grafana/dashboards
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: 300m, memory: 256Mi }
+      volumes:
+        - name: datasource
+          configMap:
+            name: grafana-datasource
+        - name: dashboard-provider
+          configMap:
+            name: grafana-dashboard-provider
+        - name: dashboard
+          configMap:
+            name: grafana-dashboard
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana-svc
+  namespace: monitoring
+spec:
+  type: ClusterIP
+  selector:
+    app: grafana
+  ports:
+    - port: 3000
+      targetPort: 3000
+
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: grafana-route
+  namespace: monitoring
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: PathPrefix(`/grafana`)
+      kind: Rule
+      services:
+        - name: grafana-svc
+          port: 3000

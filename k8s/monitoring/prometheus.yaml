@@ -1,0 +1,121 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+
+    scrape_configs:
+
+      - job_name: 'api-gateway'
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ['api-gateway-svc.ecommerce.svc.cluster.local:8080']
+            labels:
+              service: api-gateway
+
+      - job_name: 'auth-service'
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ['auth-service-svc.ecommerce.svc.cluster.local:8080']
+            labels:
+              service: auth-service
+
+      - job_name: 'order-service'
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ['order-service-svc.ecommerce.svc.cluster.local:8080']
+            labels:
+              service: order-service
+
+      - job_name: 'inventory-service'
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ['inventory-service-svc.ecommerce.svc.cluster.local:8080']
+            labels:
+              service: inventory-service
+
+      - job_name: 'payment-service'
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ['payment-service-svc.ecommerce.svc.cluster.local:8080']
+            labels:
+              service: payment-service
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+  labels:
+    app: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.51.2
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --web.route-prefix=/prometheus
+            - --web.external-url=http://localhost:8090/prometheus
+          ports:
+            - containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: data
+              mountPath: /prometheus
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits:   { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: data
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus-svc
+  namespace: monitoring
+spec:
+  type: ClusterIP
+  selector:
+    app: prometheus
+  ports:
+    - port: 9090
+      targetPort: 9090
+
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: prometheus-route
+  namespace: monitoring
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: PathPrefix(`/prometheus`)
+      kind: Rule
+      services:
+        - name: prometheus-svc
+          port: 9090

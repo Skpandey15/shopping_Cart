@@ -1,0 +1,159 @@
+server:
+  port: 8080
+  shutdown: graceful
+  http2:
+    enabled: true   # h2c server — accepts HTTP/2 cleartext from Traefik
+  netty:
+    idle-timeout: 20s
+    connection-timeout: 5s
+
+spring:
+  application:
+    name: api-gateway
+
+  # Redis — used by the rate limiter
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 2s
+      timeout: 1s
+
+  # Cloud Gateway global settings
+  cloud:
+    gateway:
+      # Forward the original Host header to downstream services
+      forwarded:
+        enabled: true
+      # Propagate X-Forwarded-* headers
+      x-forwarded:
+        enabled: true
+        for-enabled:    true
+        host-enabled:   true
+        port-enabled:   true
+        proto-enabled:  true
+      # Global HTTP client timeouts + connection pool
+      httpclient:
+        connect-timeout: 3000   # ms
+        response-timeout: 10s
+        http2:
+          enabled: true   # h2c client — sends HTTP/2 cleartext to microservices
+        pool:
+          type: fixed
+          max-connections: 200
+          acquire-timeout: 5000
+          # Retire idle pool connections after 20 s — prevents "dead" sockets
+          # (where the backend closed its end) from being reused for a new request
+          max-idle-time: 20000
+          eviction-interval: 30s
+      # Default filters applied to EVERY route
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+        # Connection: close removed — HTTP/2 forbids the Connection header.
+        # HTTP/2 multiplexing handles connection management natively.
+
+      # CORS — allow browser clients from any origin in dev
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            exposedHeaders:
+              - X-Request-Id
+              - X-Served-By
+            allowCredentials: false
+            maxAge: 3600
+
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+# ── Downstream service URLs ───────────────────────────────────────────────
+gateway:
+  services:
+    auth-service-url:      ${AUTH_SERVICE_URL:http://localhost:8084}
+    order-service-url:     ${ORDER_SERVICE_URL:http://localhost:8081}
+    inventory-service-url: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+    payment-service-url:   ${PAYMENT_SERVICE_URL:http://localhost:8083}
+
+  # JWT config
+  jwt:
+    secret: ${JWT_SECRET:bXlTdXBlclNlY3JldEtleUZvckpXVEF1dGhlbnRpY2F0aW9uMTIz}
+    # ^ base64("mySuperSecretKeyForJWTAuthentication123") — change in production!
+
+  # Set false to disable auth (useful for local testing without tokens)
+  security:
+    enabled: ${SECURITY_ENABLED:true}
+
+# ── Circuit Breaker (Resilience4j) ───────────────────────────────────────
+resilience4j:
+  circuitbreaker:
+    instances:
+      authServiceCB:
+        slidingWindowSize:                     10
+        failureRateThreshold:                  50
+        waitDurationInOpenState:               10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        minimumNumberOfCalls:                  5
+        registerHealthIndicator:               true
+      orderServiceCB:
+        slidingWindowSize:                     10
+        failureRateThreshold:                  50      # open when 50% of last 10 calls fail
+        waitDurationInOpenState:               10s     # stay open for 10s then go half-open
+        permittedNumberOfCallsInHalfOpenState: 3
+        minimumNumberOfCalls:                  5
+        registerHealthIndicator:               true
+      inventoryServiceCB:
+        slidingWindowSize:                     10
+        failureRateThreshold:                  50
+        waitDurationInOpenState:               10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        minimumNumberOfCalls:                  5
+        registerHealthIndicator:               true
+      paymentServiceCB:
+        slidingWindowSize:                     10
+        failureRateThreshold:                  50
+        waitDurationInOpenState:               10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        minimumNumberOfCalls:                  5
+        registerHealthIndicator:               true
+
+  # Per-route timeout (must be <= httpclient.response-timeout)
+  timelimiter:
+    instances:
+      authServiceCB:      { timeoutDuration: 8s }
+      orderServiceCB:     { timeoutDuration: 8s }
+      inventoryServiceCB: { timeoutDuration: 8s }
+      paymentServiceCB:   { timeoutDuration: 8s }
+
+# ── Actuator ─────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,gateway,circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+    gateway:
+      enabled: true
+  health:
+    circuitbreakers:
+      enabled: true
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true
+
+logging:
+  level:
+    com.ecommerce.gateway:               INFO
+    org.springframework.cloud.gateway:   WARN
+    io.github.resilience4j:              WARN

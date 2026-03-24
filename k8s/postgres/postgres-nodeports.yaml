@@ -1,0 +1,84 @@
+---
+# ── NodePort Services — expose PostgreSQL databases outside the cluster ───
+#
+# Connection details (from WSL2 or any tool on the same Docker network):
+#   Host: 172.18.0.3  (k3d server node IP — run: kubectl get nodes -o wide)
+#   Ports:
+#     authdb        → 30432   user: authuser       / pass: authpassword
+#     orderdb       → 30433   user: orderuser      / pass: orderpassword
+#     inventorydb   → 30434   user: inventoryuser  / pass: inventorypassword
+#     paymentdb     → 30435   user: paymentuser    / pass: paymentpassword
+#
+# For Windows localhost access run: ./scripts/db-portforward.sh
+# ─────────────────────────────────────────────────────────────────────────
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-auth-external
+  namespace: ecommerce
+  labels:
+    app: postgres-auth
+    purpose: external-access
+spec:
+  type: NodePort
+  selector:
+    app: postgres-auth
+  ports:
+    - port: 5432
+      targetPort: 5432
+      nodePort: 30432
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-order-external
+  namespace: ecommerce
+  labels:
+    app: postgres-order
+    purpose: external-access
+spec:
+  type: NodePort
+  selector:
+    app: postgres-order
+  ports:
+    - port: 5432
+      targetPort: 5432
+      nodePort: 30433
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-inventory-external
+  namespace: ecommerce
+  labels:
+    app: postgres-inventory
+    purpose: external-access
+spec:
+  type: NodePort
+  selector:
+    app: postgres-inventory
+  ports:
+    - port: 5432
+      targetPort: 5432
+      nodePort: 30434
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-payment-external
+  namespace: ecommerce
+  labels:
+    app: postgres-payment
+    purpose: external-access
+spec:
+  type: NodePort
+  selector:
+    app: postgres-payment
+  ports:
+    - port: 5432
+      targetPort: 5432
+      nodePort: 30435

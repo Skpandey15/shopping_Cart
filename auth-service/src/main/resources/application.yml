@@ -1,0 +1,60 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  config:
+    import: "optional:file:/vault/secrets/application.properties"
+  application:
+    name: auth-service
+
+  # JDBC datasource kept solely for Flyway migrations
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:authdb}
+    username: ${POSTGRES_USER:authuser}
+    password: ${POSTGRES_PASSWORD:authpassword}
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 30000
+
+  # R2DBC reactive datasource
+  r2dbc:
+    url: r2dbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:authdb}
+    username: ${POSTGRES_USER:authuser}
+    password: ${POSTGRES_PASSWORD:authpassword}
+    pool:
+      max-size: 20
+      initial-size: 5
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+# ── JWT — MUST match gateway's JWT_SECRET exactly ────────────────────────
+auth:
+  jwt:
+    secret: ${JWT_SECRET:bXlTdXBlclNlY3JldEtleUZvckpXVEF1dGhlbnRpY2F0aW9uMTIz}
+    access-token-ttl-ms:  ${ACCESS_TOKEN_TTL_MS:900000}     # 15 min
+    refresh-token-ttl-ms: ${REFRESH_TOKEN_TTL_MS:604800000} # 7 days
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true
+
+logging:
+  level:
+    com.ecommerce.auth: INFO

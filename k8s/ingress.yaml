@@ -1,0 +1,133 @@
+---
+# Redirect HTTP → HTTPS (Browser always lands on HTTPS)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: ecommerce
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+# Redirect bare root → /app/
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-to-app
+  namespace: ecommerce
+spec:
+  redirectRegex:
+    regex: "^(https?://[^/]+)/?$"
+    replacement: "${1}/app/"
+    permanent: false
+---
+# Strip /app prefix before forwarding to nginx (nginx serves from /)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-app-prefix
+  namespace: ecommerce
+spec:
+  stripPrefix:
+    prefixes:
+      - /app
+---
+# ServersTransport for API Gateway — h2c (HTTP/2 cleartext)
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: gateway-transport
+  namespace: ecommerce
+spec:
+  maxIdleConnsPerHost: 10
+---
+# ServersTransport for nginx UI — HTTPS + HTTP/2 via ALPN
+# disableHTTP2: false means Traefik WILL negotiate HTTP/2 with nginx
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: nginx-transport
+  namespace: ecommerce
+spec:
+  maxIdleConnsPerHost: 10
+  insecureSkipVerify: true   # self-signed cert on nginx — skip CN verification
+---
+# HTTP entrypoint (port 80 / 8090) — redirect everything to HTTPS
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ecommerce-http-redirect
+  namespace: ecommerce
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: PathPrefix(`/`)
+      kind: Rule
+      priority: 1
+      middlewares:
+        - name: redirect-https
+      services:
+        - name: api-gateway-svc
+          port: 8080
+---
+# HTTPS entrypoint (port 443 / 8443) — all traffic over TLS + HTTP/2
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ecommerce-route
+  namespace: ecommerce
+spec:
+  entryPoints:
+    - websecure           # port 443 — TLS termination at Traefik
+  tls:
+    secretName: ecommerce-tls-secret   # cert-manager generated TLS cert
+  routes:
+    # Redirect bare root → /app/
+    - match: Path(`/`)
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: redirect-to-app
+      services:
+        - name: ecommerce-ui-svc
+          port: 443
+          scheme: https
+          serversTransport: nginx-transport
+    # UI static files — served by nginx over HTTPS+HTTP/2
+    - match: PathPrefix(`/app`)
+      kind: Rule
+      priority: 10
+      middlewares:
+        - name: strip-app-prefix
+      services:
+        - name: ecommerce-ui-svc
+          port: 443
+          scheme: https
+          serversTransport: nginx-transport
+    # API calls — go directly to API Gateway via h2c
+    - match: PathPrefix(`/auth`) || PathPrefix(`/orders`) || PathPrefix(`/inventory`) || PathPrefix(`/payments`) || PathPrefix(`/actuator`)
+      kind: Rule
+      priority: 50
+      services:
+        - name: api-gateway-svc
+          port: 8080
+          scheme: h2c
+          serversTransport: gateway-transport
+    # Kafka UI
+    - match: PathPrefix(`/kafka-ui`)
+      kind: Rule
+      priority: 20
+      services:
+        - name: kafka-ui-svc
+          port: 8080
+    # Fallback
+    - match: PathPrefix(`/`)
+      kind: Rule
+      priority: 1
+      services:
+        - name: api-gateway-svc
+          port: 8080
+          scheme: h2c
+          serversTransport: gateway-transport

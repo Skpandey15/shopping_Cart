@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       auth-service — Logback configuration
+       - CONSOLE appender: always active (local dev + test)
+       - KAFKA  appender: active in every profile EXCEPT "test"
+       ══════════════════════════════════════════════════════════════════════ -->
+
+  <springProperty scope="context" name="appName"  source="spring.application.name" defaultValue="auth-service"/>
+  <springProperty scope="context" name="kafkaServers" source="KAFKA_BOOTSTRAP_SERVERS" defaultValue="kafka:9092"/>
+
+  <!-- ── Console Appender ──────────────────────────────────────────────── -->
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <includeContext>false</includeContext>
+      <timestampPattern>yyyy-MM-dd'T'HH:mm:ss.SSSZZ</timestampPattern>
+      <fieldNames>
+        <timestamp>timestamp</timestamp>
+        <message>message</message>
+        <logger>logger</logger>
+        <thread>thread</thread>
+        <level>level</level>
+        <levelValue>[ignore]</levelValue>
+        <version>[ignore]</version>
+      </fieldNames>
+      <!-- Fixed service name field -->
+      <customFields>{"service":"${appName}"}</customFields>
+      <!-- MDC fields automatically included by LogstashEncoder -->
+      <!-- Relevant MDC keys: traceId, spanId, userId -->
+      <includeMdc>true</includeMdc>
+      <includeStructuredArguments>true</includeStructuredArguments>
+    </encoder>
+  </appender>
+
+  <!-- ── Kafka Appender (disabled during tests) ────────────────────────── -->
+  <springProfile name="!test">
+    <appender name="KAFKA" class="com.github.danielwegener.logback.kafka.KafkaAppender">
+      <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+        <includeContext>false</includeContext>
+        <timestampPattern>yyyy-MM-dd'T'HH:mm:ss.SSSZZ</timestampPattern>
+        <fieldNames>
+          <timestamp>timestamp</timestamp>
+          <message>message</message>
+          <logger>logger</logger>
+          <thread>thread</thread>
+          <level>level</level>
+          <levelValue>[ignore]</levelValue>
+          <version>[ignore]</version>
+        </fieldNames>
+        <customFields>{"service":"${appName}"}</customFields>
+        <includeMdc>true</includeMdc>
+        <includeStructuredArguments>true</includeStructuredArguments>
+        <!-- Exception fields: class + message + stackTrace -->
+        <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
+          <maxDepthPerCause>30</maxDepthPerCause>
+          <maxLength>8192</maxLength>
+          <rootCauseFirst>true</rootCauseFirst>
+        </throwableConverter>
+      </encoder>
+
+      <!-- Kafka topic for all service logs -->
+      <topic>service-logs</topic>
+
+      <!-- Key strategy: use thread name so partitioning is spread -->
+      <keyingStrategy class="com.github.danielwegener.logback.kafka.keying.ThreadNameKeyingStrategy"/>
+
+      <!-- Async delivery: do not block application threads -->
+      <deliveryStrategy class="com.github.danielwegener.logback.kafka.delivery.AsynchronousDeliveryStrategy"/>
+
+      <!-- Producer config -->
+      <producerConfig>bootstrap.servers=${kafkaServers}</producerConfig>
+      <producerConfig>acks=0</producerConfig>
+      <producerConfig>linger.ms=100</producerConfig>
+      <producerConfig>max.block.ms=500</producerConfig>
+      <producerConfig>retries=0</producerConfig>
+      <producerConfig>compression.type=lz4</producerConfig>
+      <producerConfig>batch.size=16384</producerConfig>
+      <producerConfig>client.id=auth-service-logback</producerConfig>
+
+      <!-- Fall back to CONSOLE if Kafka is unavailable -->
+      <appender-ref ref="CONSOLE"/>
+    </appender>
+
+    <root level="INFO">
+      <appender-ref ref="KAFKA"/>
+    </root>
+  </springProfile>
+
+  <!-- ── Root logger: CONSOLE only during tests ────────────────────────── -->
+  <springProfile name="test">
+    <root level="INFO">
+      <appender-ref ref="CONSOLE"/>
+    </root>
+  </springProfile>
+
+</configuration>
